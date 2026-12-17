@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+    <uses-permission android:name="com.android.permission.GET_INSTALLED_APPS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+
+    <application
+        android:name=".ShadiaoApp"
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:largeHeap="true"
+        android:requestLegacyExternalStorage="true"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.ShadiaoManager">
+
+        <activity
+            android:name=".SplashActivity"
+            android:theme="@style/Theme.ShadiaoManager.Splash"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".MainActivity"
+            android:launchMode="singleTop"
+            android:exported="false" />
+
+        <activity
+            android:name=".CodeViewerActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".InstalledAppsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".XmlTranslationActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".CodeEditorActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".settings.SettingsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".settings.CreditsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".settings.AboutActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".HexEditorActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".MediaViewerActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false" />
+
+        <activity
+            android:name=".NinePatchEditorActivity"
+            android:exported="false" />
+        <activity
+            android:name=".DocumentViewerActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".RecycleBinActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".settings.UserGuideActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".CompareActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ArscEditorActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".DexEditorActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".DexEditorPlusActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".DexTranslationActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ManifestStringPoolActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ApkInstallerActivity"
+            android:exported="false" />
+
+        <service
+            android:name=".ActivityAccessibilityService"
+            android:exported="true"
+            android:label="SD管理器 Activity 监听"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/activity_accessibility_config" />
+        </service>
+
+        <activity-alias
+            android:name=".LocateFileAlias"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="定位所在位置"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="file" android:mimeType="*/*" />
+                <data android:scheme="content" android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+            <activity android:name=".ElfViewerActivity" android:exported="false" />
+        <activity android:name=".TerminalActivity" android:exported="false" />
+        <activity android:name=".ScriptRunnerActivity" android:exported="false" />
+        <activity android:name=".RemoteManagerActivity" android:exported="false" />
+        <service
+            android:name=".FloatingActivityService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Floating Activity Recorder" />
+        </service>
+    </application>
+
+</manifest>

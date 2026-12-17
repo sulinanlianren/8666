@@ -1,0 +1,16 @@
+<resources>
+    <style name="Theme.ShadiaoManager" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#1976D2</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#E3F2FD</item>
+        <item name="colorOnPrimaryContainer">#0D47A1</item>
+        <item name="colorSecondary">#009688</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.Shadiao.AlertDialog</item>
+        <item name="android:alertDialogTheme">@style/ThemeOverlay.Shadiao.AlertDialog</item>
+        <item name="popupMenuStyle">@style/Widget.Shadiao.PopupMenu</item>
+        <item name="android:popupMenuStyle">@style/Widget.Shadiao.PopupMenu</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+        <item name="android:statusBarColor">#2B3440</item>
+    </style>
+</resources>

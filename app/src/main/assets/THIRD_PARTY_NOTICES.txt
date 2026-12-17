@@ -1,0 +1,13 @@
+Third-party notices
+
+ARSCLib
+Copyright (C) 2022 REAndroid.
+Android binary resource and binary XML processing library.
+Maven: io.github.reandroid:ARSCLib:1.4.0
+Source: https://github.com/REAndroid/ARSCLib
+License: Apache License, Version 2.0
+License text: https://www.apache.org/licenses/LICENSE-2.0
+
+This application also uses AndroidX, Material Components, apksig, smali/baksmali,
+JADX, Apktool and their respective open-source licenses. Refer to the corresponding
+project repositories and Maven metadata for the full license texts.

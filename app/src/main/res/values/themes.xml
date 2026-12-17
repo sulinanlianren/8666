@@ -1,0 +1,37 @@
+<resources>
+    <style name="Theme.ShadiaoManager" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#1976D2</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#E3F2FD</item>
+        <item name="colorOnPrimaryContainer">#0D47A1</item>
+        <item name="colorSecondary">#009688</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.Shadiao.AlertDialog</item>
+        <item name="android:alertDialogTheme">@style/ThemeOverlay.Shadiao.AlertDialog</item>
+        <item name="popupMenuStyle">@style/Widget.Shadiao.PopupMenu</item>
+        <item name="android:popupMenuStyle">@style/Widget.Shadiao.PopupMenu</item>
+        <item name="android:statusBarColor">#2B3440</item>
+    </style>
+
+    <style name="ThemeOverlay.Shadiao.AlertDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="android:windowBackground">@drawable/bg_dialog_rounded</item>
+        <item name="dialogCornerRadius">14dp</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.Shadiao.DialogButton</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Widget.Shadiao.DialogButton</item>
+        <item name="buttonBarNeutralButtonStyle">@style/Widget.Shadiao.DialogButton</item>
+    </style>
+
+    <style name="Widget.Shadiao.DialogButton" parent="Widget.Material3.Button.TextButton.Dialog">
+        <item name="android:textColor">#1976D2</item>
+    </style>
+
+    <style name="Widget.Shadiao.PopupMenu" parent="Widget.Material3.PopupMenu">
+        <item name="android:popupBackground">@drawable/bg_dialog_rounded</item>
+    </style>
+    <style name="Theme.ShadiaoManager.Splash" parent="Theme.ShadiaoManager">
+        <item name="android:windowBackground">#E3F2FD</item>
+        <item name="android:statusBarColor">#E3F2FD</item>
+        <item name="android:navigationBarColor">#E3F2FD</item>
+    </style>
+
+</resources>

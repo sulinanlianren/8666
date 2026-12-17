@@ -1,0 +1,220 @@
+name: Android 模拟器全功能与靶场完整测试
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  emulator-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 启动实机实时看屏网页（链接显示在任务首页）
+        run: |
+          cat << 'PYEOF' > /tmp/live_view.py
+          import glob, http.server, json, os, shutil, subprocess, threading, time
+
+          state = {"frame": b"", "adb": "", "status": "等待模拟器工具就绪...", "updated": 0}
+
+          def find_adb():
+              p = shutil.which("adb")
+              if p:
+                  return p
+              candidates = [
+                  os.path.join(os.environ.get("ANDROID_HOME", ""), "platform-tools", "adb"),
+                  os.path.join(os.environ.get("ANDROID_SDK_ROOT", ""), "platform-tools", "adb"),
+                  "/usr/local/lib/android/sdk/platform-tools/adb",
+                  "/opt/android-sdk/platform-tools/adb",
+              ]
+              for c in candidates:
+                  if c and os.path.isfile(c) and os.access(c, os.X_OK):
+                      return c
+              for pattern in ["/usr/local/lib/android/**/platform-tools/adb", "/home/runner/**/platform-tools/adb"]:
+                  for hit in glob.glob(pattern, recursive=True):
+                      if os.path.isfile(hit) and os.access(hit, os.X_OK):
+                          return hit
+              return ""
+
+          def grab():
+              adb_path = ""
+              while True:
+                  try:
+                      if not adb_path or not os.path.isfile(adb_path):
+                          adb_path = find_adb()
+                          state["adb"] = adb_path
+                      if not adb_path:
+                          state["status"] = "等待模拟器工具安装..."
+                          time.sleep(2.0)
+                          continue
+                      p = subprocess.run([adb_path, "exec-out", "screencap", "-p"], capture_output=True, timeout=8)
+                      if p.returncode == 0 and len(p.stdout) > 1000 and p.stdout[:8] == b"\x89PNG\r\n\x1a\n":
+                          state["frame"] = p.stdout
+                          state["updated"] = int(time.time())
+                          state["status"] = "实时画面已连接"
+                      else:
+                          err = (p.stderr or b"").decode("utf-8", errors="ignore").strip().splitlines()
+                          state["status"] = err[-1][:60] if err else "等待模拟器启动中..."
+                  except Exception as e:
+                      state["status"] = f"等待画面中 ({type(e).__name__})"
+                  time.sleep(0.25)
+
+          threading.Thread(target=grab, daemon=True).start()
+          HTML = (
+              '<!doctype html><html><head><meta charset="utf-8">'
+              '<meta name="viewport" content="width=device-width,initial-scale=1">'
+              '<title>SD管理器 实机直播</title></head>'
+              '<body style="margin:0;background:#111;display:flex;flex-direction:column;'
+              'justify-content:center;align-items:center;height:100vh;color:#ccc;font-family:sans-serif">'
+              '<img id="v" style="max-height:92vh;max-width:100vw;object-fit:contain" alt="等待模拟器画面..."/>'
+              '<div id="s" style="font-size:12px;margin-top:6px">连接中...</div>'
+              '<script>'
+              'const v=document.getElementById("v"),s=document.getElementById("s");'
+              'async function pollStatus(){try{const r=await fetch("/status?t="+Date.now());'
+              'const j=await r.json();s.textContent=j.status||"等待中..."}'
+              'catch(e){s.textContent="页面重连中..."}setTimeout(pollStatus,1500)}'
+              'function n(){v.src="/frame?t="+Date.now()}'
+              'v.onload=()=>{setTimeout(n,200)};'
+              'v.onerror=()=>{setTimeout(n,1200)};'
+              'pollStatus();n();'
+              '</script></body></html>'
+          ).encode("utf-8")
+
+          class H(http.server.BaseHTTPRequestHandler):
+              def log_message(self, *a): pass
+              def do_GET(self):
+                  if self.path.startswith("/frame"):
+                      if not state["frame"]:
+                          self.send_response(503); self.end_headers(); return
+                      self.send_response(200); self.send_header("Content-Type", "image/png"); self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(state["frame"])
+                  elif self.path.startswith("/status"):
+                      body = json.dumps({"status": state["status"], "hasFrame": bool(state["frame"]), "updated": state["updated"]}, ensure_ascii=False).encode("utf-8")
+                      self.send_response(200); self.send_header("Content-Type", "application/json; charset=utf-8"); self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(body)
+                  else:
+                      self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers(); self.wfile.write(HTML)
+
+          http.server.ThreadingHTTPServer(("127.0.0.1", 18080), H).serve_forever()
+          PYEOF
+          # 取消 RUNNER_TRACKING_ID 并脱离进程组，防止这一步结束时 GitHub 自动把网页服务杀掉（解决 502）
+          RUNNER_TRACKING_ID="" setsid nohup python3 /tmp/live_view.py >/tmp/live_view.log 2>&1 < /dev/null &
+          sleep 1
+          curl -sf http://127.0.0.1:18080/ >/dev/null || { echo "live_view.py 启动失败:"; cat /tmp/live_view.log; exit 1; }
+
+          curl -fSL --retry 3 -o /tmp/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x /tmp/cloudflared
+          RUNNER_TRACKING_ID="" setsid nohup /tmp/cloudflared tunnel --no-autoupdate --url http://127.0.0.1:18080 >/tmp/cf.log 2>&1 < /dev/null &
+
+          LIVE_URL=""
+          for _ in $(seq 1 30); do
+            LIVE_URL=$(grep -oE 'https://[a-zA-Z0-9.-]+\.trycloudflare\.com' /tmp/cf.log | head -n 1 || true)
+            [ -n "$LIVE_URL" ] && break
+            sleep 1
+          done
+
+          if [ -n "$LIVE_URL" ]; then
+            echo "::notice title=实机实时看屏网址::点开查看模拟机画面: $LIVE_URL"
+            {
+              echo "## 📱 实机实时看屏网址"
+              echo ""
+              echo "测试运行期间直接点开下方链接即可实时查看模拟器画面（测试结束自动失效）："
+              echo ""
+              echo "**[$LIVE_URL]($LIVE_URL)**"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "=========================================================="
+            echo "LIVE_URL=$LIVE_URL"
+            echo "=========================================================="
+          else
+            echo "::warning::实时看屏链接生成超时，请查看下方 cloudflared 日志"
+            cat /tmp/cf.log || true
+            cat /tmp/live_view.log || true
+          fi
+
+      - name: 配置 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: 缓存 Gradle 依赖
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: 下载 2 款经典开源靶场 APK
+        run: |
+          mkdir -p target_apks emulator_artifacts/target_logs
+          download_apk() {
+            local name="$1"
+            local url="$2"
+            local fallback="$3"
+            echo "正在下载: $name"
+            if curl -fSL --retry 3 --connect-timeout 20 -o "target_apks/$name" "$url" && unzip -tq "target_apks/$name" >/dev/null 2>&1; then
+              echo "下载成功: $name ($(wc -c < "target_apks/$name") bytes)"
+            elif [ -n "$fallback" ] && curl -fSL --retry 3 --connect-timeout 20 -o "target_apks/$name" "$fallback" && unzip -tq "target_apks/$name" >/dev/null 2>&1; then
+              echo "备用地址下载成功: $name ($(wc -c < "target_apks/$name") bytes)"
+            else
+              echo "::warning::下载失败或文件损坏，跳过 $name"
+              rm -f "target_apks/$name"
+            fi
+          }
+
+          download_apk "AllSafe.apk" "https://github.com/t0thkr1s/allsafe/releases/latest/download/allsafe.apk" ""
+          download_apk "UnCrackable-Level2.apk" "https://github.com/OWASP/owasp-mastg/raw/master/Crackmes/Android/Level_02/UnCrackable-Level2.apk" ""
+          ls -lh target_apks/ | tee emulator_artifacts/downloaded_apks.txt
+
+      - name: 开启 KVM 硬件虚拟化权限
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: 编译模拟器安装包与完整测试包
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PemulatorBuild=true --no-daemon
+
+      - name: 启动 Android 14 模拟器并运行完整全功能、模拟点击与录屏截图测试
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -no-audio -memory 4096
+          disable-animations: false
+          script: bash scripts/run_emulator_suite.sh
+      - name: 关闭临时实时看屏通道
+        if: always()
+        run: |
+          pkill -f "/tmp/live_view.py" 2>/dev/null || true
+          pkill -f "/tmp/cloudflared" 2>/dev/null || true
+
+      - name: 上传分包 1：全部完整日志与诊断报告（无删减）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadiao-logs-part1-reports
+          path: upload_parts/part1_reports/
+
+      - name: 上传分包 2：全部高清实机截图
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadiao-logs-part2-screenshots
+          path: upload_parts/part2_screenshots/
+
+      - name: 上传分包 3：完整实机录屏
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadiao-logs-part3-video
+          path: upload_parts/part3_video/
