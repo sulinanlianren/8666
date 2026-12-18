@@ -1,0 +1,165 @@
+name: 云端自动拆解APK安装包
+
+on:
+  push:
+    paths:
+      - "input_apk/*.apk"
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: "安装包下载直链（如果已经把APK放进 input_apk 文件夹，这里留空即可）"
+        required: false
+        default: ""
+      release_asset_id:
+        description: "内部临时附件ID（软件自动传入）"
+        required: false
+        default: ""
+      apk_name:
+        description: "安装包文件名"
+        required: false
+        default: "target.apk"
+
+permissions:
+  contents: read
+
+jobs:
+  decompile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取仓库文件
+        uses: actions/checkout@v4
+
+      - name: 准备云端拆包环境
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y openjdk-17-jdk wget unzip zip python3
+          JADX_VER="1.5.1"
+          wget -q "https://github.com/skylot/jadx/releases/download/v${JADX_VER}/jadx-${JADX_VER}.zip" -O jadx.zip
+          mkdir -p "$HOME/jadx"
+          unzip -q jadx.zip -d "$HOME/jadx"
+          chmod +x "$HOME/jadx/bin/jadx"
+
+      - name: 准备待拆解的安装包
+        env:
+          APK_URL: ${{ github.event.inputs.apk_url }}
+          ASSET_ID: ${{ github.event.inputs.release_asset_id }}
+          APK_NAME: ${{ github.event.inputs.apk_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p work_apk work_out work_zips
+          safe_name="${APK_NAME:-target.apk}"
+          if [ -n "$ASSET_ID" ]; then
+            echo "正在从云端高速通道拉取安装包 ($safe_name)..."
+            curl -fSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream"               "https://api.github.com/repos/${{ github.repository }}/releases/assets/$ASSET_ID"               -o "work_apk/$safe_name"
+          elif [ -n "$APK_URL" ]; then
+            echo "正在从链接下载安装包..."
+            wget -L -O "work_apk/$safe_name" "$APK_URL"
+          elif [ -d "input_apk" ] && ls input_apk/*.apk 1> /dev/null 2>&1; then
+            cp input_apk/*.apk work_apk/
+          else
+            echo "❌ 没有找到安装包！请把 .apk 文件放进 input_apk 文件夹后再上传。"
+            exit 1
+          fi
+
+      - name: 开始云端大内存拆解（双包输出）
+        run: |
+          export JAVA_OPTS="-Xmx6g"
+          for apk in work_apk/*.apk; do
+            base=$(basename "$apk" .apk)
+            out_dir="work_out/${base}_源码工程"
+            slim_dir="work_out/${base}_AI精简源码"
+            mkdir -p "$out_dir" "$slim_dir"
+
+            echo "正在拆解: $apk"
+            target_apk="$apk"
+            "$HOME/jadx/bin/jadx" -j 4 --show-bad-code --deobf --deobf-min 2 --deobf-max 64 --deobf-use-sourcename --rename-flags valid,printable -d "$out_dir" "$target_apk" || true
+            src_cnt=$(find "$out_dir/sources" -type f \( -name "*.java" -o -name "*.kt" \) 2>/dev/null | wc -l)
+            if [ "$src_cnt" -eq 0 ]; then
+              echo "原包未拆出源码，尝试修复 ZIP 结构后重拆..."
+              fixed_apk="work_apk/${base}_fixed.apk"
+              if zip -FF "$apk" --out "$fixed_apk" -q </dev/null >/dev/null 2>&1 && [ -s "$fixed_apk" ]; then
+                target_apk="$fixed_apk"
+                rm -rf "$out_dir"/*
+                "$HOME/jadx/bin/jadx" -j 4 --show-bad-code --deobf --deobf-min 2 --deobf-max 64 --deobf-use-sourcename --rename-flags valid,printable -d "$out_dir" "$target_apk" || true
+                src_cnt=$(find "$out_dir/sources" -type f \( -name "*.java" -o -name "*.kt" \) 2>/dev/null | wc -l)
+              fi
+            fi
+            if [ "$src_cnt" -eq 0 ]; then
+              echo "❌ 未能从安装包拆出任何 Java/Kotlin 源码（可能经过加固或加密保护），已拦截空包上传"
+              exit 1
+            fi
+            echo 'IyEvdXNyL2Jpbi9lbnYgcHl0aG9uMwppbXBvcnQgb3MKaW1wb3J0IHJlCmltcG9ydCBzeXMKaW1wb3J0IGJhc2U2NAoKZGVmIGlzX2NsZWFuX3RleHQoczogc3RyKSAtPiBib29sOgogICAgaWYgbm90IHMgb3IgbGVuKHMpIDwgMyBvciBsZW4ocykgPiAyNTY6CiAgICAgICAgcmV0dXJuIEZhbHNlCiAgICBpZiBzLnN0cmlwKCkgPT0gIiIgb3Igcy5zdHJpcCgpLmlzZGlnaXQoKToKICAgICAgICByZXR1cm4gRmFsc2UKICAgIGNqa19vcl9hc2NpaSA9IDAKICAgIGZvciBjaCBpbiBzOgogICAgICAgIG8gPSBvcmQoY2gpCiAgICAgICAgaWYgMHgyMCA8PSBvIDw9IDB4N0Ugb3IgY2ggaW4gJ1x0XHJcbic6CiAgICAgICAgICAgIGNqa19vcl9hc2NpaSArPSAxCiAgICAgICAgZWxpZiAweDRFMDAgPD0gbyA8PSAweDlGRkYgb3IgMHgzMDAwIDw9IG8gPD0gMHgzMDNGIG9yIDB4RkYwMCA8PSBvIDw9IDB4RkZFRjoKICAgICAgICAgICAgY2prX29yX2FzY2lpICs9IDEKICAgICAgICBlbHNlOgogICAgICAgICAgICByZXR1cm4gRmFsc2UKICAgIGhhc19tZWFuaW5nZnVsID0gYW55KCgnYScgPD0gYy5sb3dlcigpIDw9ICd6Jykgb3IgKCcwJyA8PSBjIDw9ICc5Jykgb3IgKDB4NEUwMCA8PSBvcmQoYykgPD0gMHg5RkZGKSBmb3IgYyBpbiBzKQogICAgcmV0dXJuIGhhc19tZWFuaW5nZnVsIGFuZCBjamtfb3JfYXNjaWkgPT0gbGVuKHMpCgpkZWYgdHJ5X2RlY29kZV9ieXRlcyhiOiBieXRlcyk6CiAgICB0cnk6CiAgICAgICAgdCA9IGIuZGVjb2RlKCd1dGYtOCcpCiAgICAgICAgaWYgaXNfY2xlYW5fdGV4dCh0KToKICAgICAgICAgICAgcmV0dXJuIHQKICAgIGV4Y2VwdCBFeGNlcHRpb246CiAgICAgICAgcGFzcwogICAgcmV0dXJuIE5vbmUKCmRlZiBkZWNvZGVfdW5pY29kZV9lc2NhcGVzKHM6IHN0cik6CiAgICBpZiAnXFx1JyBub3QgaW4gczoKICAgICAgICByZXR1cm4gTm9uZQogICAgdHJ5OgogICAgICAgIGRlYyA9IHJlLnN1YihyJ1xcdShbMC05YS1mQS1GXXs0fSknLCBsYW1iZGEgbTogY2hyKGludChtLmdyb3VwKDEpLCAxNikpLCBzKQogICAgICAgIGlmIGRlYyAhPSBzIGFuZCBpc19jbGVhbl90ZXh0KGRlYyk6CiAgICAgICAgICAgIHJldHVybiBkZWMKICAgIGV4Y2VwdCBFeGNlcHRpb246CiAgICAgICAgcGFzcwogICAgcmV0dXJuIE5vbmUKCmRlZiBkZWNvZGVfYmFzZTY0X3N0cihzOiBzdHIpOgogICAgaWYgbGVuKHMpIDwgOCBvciBsZW4ocykgJSA0ICE9IDA6CiAgICAgICAgcmV0dXJuIE5vbmUKICAgIGlmIG5vdCByZS5mdWxsbWF0Y2gocidbQS1aYS16MC05Ky9dKz17MCwyfScsIHMpOgogICAgICAgIHJldHVybiBOb25lCiAgICBpZiBzLmlzYWxwaGEoKSBhbmQgbGVuKHMpIDw9IDE2IGFuZCBub3Qgcy5lbmRzd2l0aCgnPScpOgogICAgICAgIHJldHVybiBOb25lCiAgICB0cnk6CiAgICAgICAgcmF3ID0gYmFzZTY0LmI2NGRlY29kZShzLCB2YWxpZGF0ZT1UcnVlKQogICAgICAgIHJldHVybiB0cnlfZGVjb2RlX2J5dGVzKHJhdykKICAgIGV4Y2VwdCBFeGNlcHRpb246CiAgICAgICAgcmV0dXJuIE5vbmUKCmRlZiBkZWNvZGVfaGV4X3N0cihzOiBzdHIpOgogICAgaWYgbGVuKHMpIDwgOCBvciBsZW4ocykgJSAyICE9IDA6CiAgICAgICAgcmV0dXJuIE5vbmUKICAgIGlmIG5vdCByZS5mdWxsbWF0Y2gocidbMC05YS1mQS1GXSsnLCBzKToKICAgICAgICByZXR1cm4gTm9uZQogICAgdHJ5OgogICAgICAgIHJhdyA9IGJ5dGVzLmZyb21oZXgocykKICAgICAgICByZXR1cm4gdHJ5X2RlY29kZV9ieXRlcyhyYXcpCiAgICBleGNlcHQgRXhjZXB0aW9uOgogICAgICAgIHJldHVybiBOb25lCgpkZWYgZGVjb2RlX2J5dGVfYXJyYXkobnVtc19zdHI6IHN0cik6CiAgICBwYXJ0cyA9IFtwLnN0cmlwKCkgZm9yIHAgaW4gbnVtc19zdHIuc3BsaXQoJywnKSBpZiBwLnN0cmlwKCldCiAgICBpZiBsZW4ocGFydHMpIDwgMyBvciBsZW4ocGFydHMpID4gMjU2OgogICAgICAgIHJldHVybiBOb25lCiAgICBhcnIgPSBbXQogICAgZm9yIHAgaW4gcGFydHM6CiAgICAgICAgcF9jbGVhbiA9IHJlLnN1YihyJ1woXHMqYnl0ZVxzKlwpJywgJycsIHApLnN0cmlwKCkKICAgICAgICB0cnk6CiAgICAgICAgICAgIHYgPSBpbnQocF9jbGVhbiwgMCkgJiAweEZGCiAgICAgICAgICAgIGFyci5hcHBlbmQodikKICAgICAgICBleGNlcHQgRXhjZXB0aW9uOgogICAgICAgICAgICByZXR1cm4gTm9uZQogICAgcmF3ID0gYnl0ZXMoYXJyKQogICAgZGlyZWN0ID0gdHJ5X2RlY29kZV9ieXRlcyhyYXcpCiAgICBpZiBkaXJlY3Q6CiAgICAgICAgcmV0dXJuICgiYnl0ZVtdIiwgZGlyZWN0KQogICAgZm9yIGtleSBpbiByYW5nZSgxLCAyNTYpOgogICAgICAgIHhvcmVkID0gYnl0ZXMoeCBeIGtleSBmb3IgeCBpbiBhcnIpCiAgICAgICAgdCA9IHRyeV9kZWNvZGVfYnl0ZXMoeG9yZWQpCiAgICAgICAgaWYgdDoKICAgICAgICAgICAgcmV0dXJuIChmImJ5dGVbXV4weHtrZXk6MDJYfSIsIHQpCiAgICByZXR1cm4gTm9uZQoKZGVmIHByb2Nlc3NfZmlsZShmcGF0aDogc3RyLCByZWxfcGF0aDogc3RyLCBzdW1tYXJ5OiBsaXN0KToKICAgIHRyeToKICAgICAgICB3aXRoIG9wZW4oZnBhdGgsICdyJywgZW5jb2Rpbmc9J3V0Zi04JywgZXJyb3JzPSdpZ25vcmUnKSBhcyBmOgogICAgICAgICAgICBsaW5lcyA9IGYucmVhZGxpbmVzKCkKICAgIGV4Y2VwdCBFeGNlcHRpb246CiAgICAgICAgcmV0dXJuCiAgICBjaGFuZ2VkID0gRmFsc2UKICAgIG5ld19saW5lcyA9IFtdCiAgICByZV9zdHIgPSByZS5jb21waWxlKHInIigoPzpbXiJcXF18XFwuKSopIicpCiAgICByZV9ieXRlcyA9IHJlLmNvbXBpbGUociduZXdccytieXRlXHMqXFtccypcXVxzKlx7KFtefV0rKVx9JykKICAgIHJlX3JldiA9IHJlLmNvbXBpbGUociduZXdccytTdHJpbmdCdWlsZGVyXHMqXChccyoiKCg/OlteIlxcXXxcXC4pKikiXHMqXClccypcLnJldmVyc2VccypcKFxzKlwpJykKCiAgICBmb3IgaWR4LCBsaW5lIGluIGVudW1lcmF0ZShsaW5lcywgMSk6CiAgICAgICAgbm90ZXMgPSBbXQogICAgICAgIGZvciBtIGluIHJlX3Jldi5maW5kaXRlcihsaW5lKToKICAgICAgICAgICAgcmV2ID0gbS5ncm91cCgxKVs6Oi0xXQogICAgICAgICAgICBpZiBpc19jbGVhbl90ZXh0KHJldik6CiAgICAgICAgICAgICAgICBub3Rlcy5hcHBlbmQoZiJyZXZlcnNlOiB7cmV2fSIpCiAgICAgICAgZm9yIG0gaW4gcmVfYnl0ZXMuZmluZGl0ZXIobGluZSk6CiAgICAgICAgICAgIHJlcyA9IGRlY29kZV9ieXRlX2FycmF5KG0uZ3JvdXAoMSkpCiAgICAgICAgICAgIGlmIHJlczoKICAgICAgICAgICAgICAgIG5vdGVzLmFwcGVuZChmIntyZXNbMF19OiB7cmVzWzFdfSIpCiAgICAgICAgZm9yIG0gaW4gcmVfc3RyLmZpbmRpdGVyKGxpbmUpOgogICAgICAgICAgICBsaXQgPSBtLmdyb3VwKDEpCiAgICAgICAgICAgIHUgPSBkZWNvZGVfdW5pY29kZV9lc2NhcGVzKGxpdCkKICAgICAgICAgICAgaWYgdToKICAgICAgICAgICAgICAgIG5vdGVzLmFwcGVuZChmInVuaWNvZGU6IHt1fSIpCiAgICAgICAgICAgICAgICBjb250aW51ZQogICAgICAgICAgICBiID0gZGVjb2RlX2Jhc2U2NF9zdHIobGl0KQogICAgICAgICAgICBpZiBiOgogICAgICAgICAgICAgICAgbm90ZXMuYXBwZW5kKGYiYmFzZTY0OiB7Yn0iKQogICAgICAgICAgICAgICAgY29udGludWUKICAgICAgICAgICAgaCA9IGRlY29kZV9oZXhfc3RyKGxpdCkKICAgICAgICAgICAgaWYgaDoKICAgICAgICAgICAgICAgIG5vdGVzLmFwcGVuZChmImhleDoge2h9IikKCiAgICAgICAgaWYgbm90ZXMgYW5kICIvKiDop6Plr4Y6IiBub3QgaW4gbGluZToKICAgICAgICAgICAgam9pbmVkID0gIiB8ICIuam9pbihub3Rlc1s6M10pLnJlcGxhY2UoIiovIiwgIiogLyIpCiAgICAgICAgICAgIHN0cmlwcGVkID0gbGluZS5yc3RyaXAoJ1xyXG4nKQogICAgICAgICAgICBlb2wgPSBsaW5lW2xlbihzdHJpcHBlZCk6XQogICAgICAgICAgICBsaW5lID0gZiJ7c3RyaXBwZWR9IC8qIOino+Wvhjoge2pvaW5lZH0gKi97ZW9sfSIKICAgICAgICAgICAgY2hhbmdlZCA9IFRydWUKICAgICAgICAgICAgZm9yIG4gaW4gbm90ZXM6CiAgICAgICAgICAgICAgICBzdW1tYXJ5LmFwcGVuZChmIntyZWxfcGF0aH06e2lkeH0gLT4ge259IikKICAgICAgICBuZXdfbGluZXMuYXBwZW5kKGxpbmUpCgogICAgaWYgY2hhbmdlZDoKICAgICAgICB0cnk6CiAgICAgICAgICAgIHdpdGggb3BlbihmcGF0aCwgJ3cnLCBlbmNvZGluZz0ndXRmLTgnKSBhcyBmOgogICAgICAgICAgICAgICAgZi53cml0ZWxpbmVzKG5ld19saW5lcykKICAgICAgICBleGNlcHQgRXhjZXB0aW9uOgogICAgICAgICAgICBwYXNzCgpkZWYgbWFpbigpOgogICAgaWYgbGVuKHN5cy5hcmd2KSA8IDM6CiAgICAgICAgcmV0dXJuCiAgICBzcmNfZGlyLCBvdXRfdHh0ID0gc3lzLmFyZ3ZbMV0sIHN5cy5hcmd2WzJdCiAgICBpZiBub3Qgb3MucGF0aC5pc2RpcihzcmNfZGlyKToKICAgICAgICByZXR1cm4KICAgIHN1bW1hcnkgPSBbXQogICAgZm9yIHJvb3QsIF8sIGZpbGVzIGluIG9zLndhbGsoc3JjX2Rpcik6CiAgICAgICAgZm9yIGZuIGluIGZpbGVzOgogICAgICAgICAgICBpZiBmbi5lbmRzd2l0aCgoJy5qYXZhJywgJy5rdCcpKToKICAgICAgICAgICAgICAgIGZwID0gb3MucGF0aC5qb2luKHJvb3QsIGZuKQogICAgICAgICAgICAgICAgcmVsID0gb3MucGF0aC5yZWxwYXRoKGZwLCBzcmNfZGlyKQogICAgICAgICAgICAgICAgcHJvY2Vzc19maWxlKGZwLCByZWwsIHN1bW1hcnkpCiAgICB3aXRoIG9wZW4ob3V0X3R4dCwgJ3cnLCBlbmNvZGluZz0ndXRmLTgnKSBhcyBmOgogICAgICAgIGYud3JpdGUoZiJTROeuoeeQhuWZqOS6keerr+mdmeaAgeWtl+espuS4suino+Wvhuaxh+aAu++8iOWFsSB7bGVuKHN1bW1hcnkpfSDmnaHvvIlcbiIpCiAgICAgICAgZi53cml0ZSgiPSIgKiA2MCArICJcbiIpCiAgICAgICAgZm9yIGl0ZW0gaW4gc3VtbWFyeVs6NTAwMF06CiAgICAgICAgICAgIGYud3JpdGUoaXRlbSArICJcbiIpCgppZiBfX25hbWVfXyA9PSAnX19tYWluX18nOgogICAgbWFpbigpCg==' | base64 -d > /tmp/str_decode.py
+            python3 /tmp/str_decode.py "$out_dir/sources" "$out_dir/字符串解密汇总.txt" || true
+            mkdir -p "$out_dir/signature"
+            unzip -q -o "$target_apk" "META-INF/*" -d "$out_dir/signature" || true
+
+            (cd work_out && zip -q -r "../work_zips/${base}-1完整全量包.zip" "${base}_源码工程")
+            if [ -f "$out_dir/字符串解密汇总.txt" ]; then
+              cp "$out_dir/字符串解密汇总.txt" "$slim_dir/"
+            fi
+
+            if [ -f "$out_dir/resources/AndroidManifest.xml" ]; then
+              mkdir -p "$slim_dir/resources"
+              cp "$out_dir/resources/AndroidManifest.xml" "$slim_dir/resources/"
+            fi
+            for res_sub in "$out_dir"/resources/res/layout* "$out_dir"/resources/res/values*; do
+              if [ -d "$res_sub" ]; then
+                mkdir -p "$slim_dir/resources/res"
+                cp -r "$res_sub" "$slim_dir/resources/res/"
+              fi
+            done
+            if [ -d "$out_dir/sources" ]; then
+              mkdir -p "$slim_dir/sources"
+              (
+                cd "$out_dir/sources"
+                find . -type f \( -name "*.java" -o -name "*.kt" \) \
+                  ! -path "./androidx/*" \
+                  ! -path "./android/support/*" \
+                  ! -path "./kotlin/*" \
+                  ! -path "./kotlinx/*" \
+                  ! -path "./com/google/*" \
+                  ! -path "./com/android/*" \
+                  ! -path "./okhttp3/*" \
+                  ! -path "./okio/*" \
+                  ! -path "./retrofit2/*" \
+                  ! -path "./com/bumptech/*" \
+                  ! -path "./io/reactivex/*" \
+                  ! -path "./org/apache/*" \
+                  ! -path "./org/json/*" \
+                  ! -path "./org/intellij/*" \
+                  ! -path "./org/jetbrains/*" \
+                  ! -path "./jadx/*" \
+                  ! -path "./antlr/*" \
+                  ! -path "./org/eclipse/*" \
+                  ! -path "./com/squareup/*" \
+                  ! -path "./com/facebook/*" \
+                  ! -path "./dalvik/*" \
+                  ! -path "./java/*" \
+                  ! -path "./javax/*" \
+                  ! -path "./sun/*" \
+                  -exec cp --parents -t "../../../$slim_dir/sources" {} +
+              ) || true
+            fi
+
+            slim_zip="../work_zips/${base}-2AI专用精简包.zip"
+            (cd work_out && zip -q -r "$slim_zip" "${base}_AI精简源码")
+            slim_size=$(stat -c%s "work_zips/${base}-2AI专用精简包.zip" 2>/dev/null || echo 0)
+            if [ "$slim_size" -gt 39845888 ]; then
+              (cd work_zips && zip -q -s 35m "${base}-2AI专用精简包_分卷.zip" "${base}-2AI专用精简包.zip" && rm -f "${base}-2AI专用精简包.zip")
+            fi
+            echo "APK_BASE=$base" >> "$GITHUB_ENV"
+          done
+
+      - name: 上传 1完整全量包（可单独下载）
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APK_BASE }}-1完整全量包
+          path: work_zips/*-1完整全量包.zip
+          retention-days: 7
+
+      - name: 上传 2AI专用精简包（可单独下载）
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APK_BASE }}-2AI专用精简包
+          path: work_zips/*-2AI专用精简包*
+          retention-days: 7
