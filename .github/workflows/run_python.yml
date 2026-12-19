@@ -1,0 +1,90 @@
+name: Run Python Script
+
+on:
+  workflow_dispatch:
+    inputs:
+      script_name:
+        description: '要运行的 Python 文件名（留空默认运行 main.py）'
+        required: false
+        default: 'main.py'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: 拉取仓库代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Python 环境
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 安装依赖（如果有 requirements.txt）
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          fi
+
+      - name: 运行 Python 脚本并收集数据
+        shell: bash
+        env:
+          INPUT_SCRIPT: ${{ inputs.script_name }}
+        run: |
+          mkdir -p output
+          SCRIPT="${INPUT_SCRIPT:-main.py}"
+          if [ ! -f "$SCRIPT" ]; then
+            echo "找不到 $SCRIPT，尝试自动寻找仓库根目录的第一个 .py 文件..."
+            FOUND=$(ls -1 *.py 2>/dev/null | head -n 1 || true)
+            if [ -n "$FOUND" ]; then
+              SCRIPT="$FOUND"
+            else
+              echo "错误：仓库里没有找到任何 .py 脚本文件！" >&2
+              exit 1
+            fi
+          fi
+
+          # 记录运行前已有的文件，方便把脚本直接生成在根目录的数据也一并打包
+          find . -maxdepth 3 -type f -not -path './.git/*' -not -path './output/*' | sort > /tmp/before_files.txt
+
+          echo "正在运行: $SCRIPT"
+          set +e
+          python -u "$SCRIPT" 2>&1 | tee output/run.log
+          EXIT_CODE=${PIPESTATUS[0]}
+          set -e
+
+          find . -maxdepth 3 -type f -not -path './.git/*' -not -path './output/*' | sort > /tmp/after_files.txt
+          comm -13 /tmp/before_files.txt /tmp/after_files.txt | while IFS= read -r newfile; do
+            case "$newfile" in
+              ./*.py|./*.yml|./*.yaml|./*.txt|./*.md|./__pycache__/*)
+                # 只跳过脚本和说明文件，除非是 run 时新生成的 txt
+                if [[ "$newfile" == *.txt ]]; then
+                  cp --parents "$newfile" output/ 2>/dev/null || true
+                fi
+                ;;
+              *)
+                cp --parents "$newfile" output/ 2>/dev/null || true
+                ;;
+            esac
+          done
+
+          echo "退出码: $EXIT_CODE"
+          echo "output/ 目录内容:"
+          ls -lhR output/
+          exit "$EXIT_CODE"
+
+      - name: 打包所有数据供下载
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-output
+          path: output/
+          retention-days: 14
+          if-no-files-found: warn

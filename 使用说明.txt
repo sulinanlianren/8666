@@ -1,0 +1,26 @@
+GitHub 云端跑 Python 脚本 — 傻瓜使用说明
+========================================
+
+1. 准备仓库
+   - 在 GitHub 新建一个仓库（不想别人看到代码/数据就选 Private 私有）。
+
+2. 上传文件
+   - 解压本压缩包，把里面的文件全部上传到仓库根目录：
+     * .github/workflows/run_python.yml  （注意：.github 是隐藏文件夹，手机或电脑管理器记得开启“显示隐藏文件”）
+     * main.py                           （替换成你自己的 Python 脚本；如果脚本叫别的名字，上传后也可以直接用）
+     * requirements.txt                  （如果用到了 requests/pandas 等第三方库，把名字填进去）
+
+3. 点击运行
+   - 打开 GitHub 仓库 → 顶部点 Actions
+   - 左边点 Run Python Script
+   - 右边点 Run workflow（如果脚本不是 main.py，就在输入框填你的文件名，比如 spider.py）→ 再点绿色 Run workflow
+
+4. 下载数据
+   - 等几分钟跑完（前面出现绿色对勾）
+   - 点进这次运行记录
+   - 拉到页面最底部，在 Artifacts 下面点 python-output 即可下载压缩包（包含 output/ 里的所有数据 + run.log 运行日志）
+
+提示：
+- 数据会保留 14 天，记得及时下载。
+- 哪怕你的脚本没把结果放进 output/ 文件夹、而是直接生成在根目录，工作流也会自动把新生成的数据文件复制进打包里。
+- 哪怕脚本中途报错，依然可以在 python-output 里下载 run.log 看报错原因和已生成的数据。

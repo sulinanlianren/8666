@@ -1,0 +1,6 @@
+# 如果你的 Python 脚本用到了第三方库，把库名一行一个写在这里，去掉前面的 # 号即可。
+# 例如：
+# requests
+# pandas
+# beautifulsoup4
+# openpyxl
